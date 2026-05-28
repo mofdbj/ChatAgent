@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "websearch": {
+      "command": "npx",
+      "args": ["-y", "open-websearch@latest"],
+      "env": {
+        "MODE": "stdio",
+        "DEFAULT_SEARCH_ENGINE": "bing",
+        "ALLOWED_SEARCH_ENGINES": "duckduckgo,bing,brave,baidu"
+      }
+    },
+  }
+}

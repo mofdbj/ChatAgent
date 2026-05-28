@@ -1,0 +1,1559 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ChatAgent — ReAct Agent</title>
+<style>
+:root {
+  --primary: #4d6bfe;
+  --primary-hover: #3b56e0;
+  --primary-light: #eef0ff;
+  --bg: #f8f9fb;
+  --surface: #ffffff;
+  --border: #e5e7eb;
+  --text: #1d1d1f;
+  --text-secondary: #6b7280;
+  --text-muted: #9ca3af;
+  --sidebar-bg: #f3f4f6;
+  --sidebar-hover: #e5e7eb;
+  --danger: #ef4444;
+  --success: #10b981;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.04);
+  --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+  --shadow-md: 0 4px 12px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-xs: 5px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #5686fe;
+    --primary-hover: #6b9aff;
+    --primary-light: #1a2440;
+    --bg: #121212;
+    --surface: #1e1e1e;
+    --border: #2d2d2d;
+    --text: #f5f5f7;
+    --text-secondary: #adb2b8;
+    --text-muted: #6b7280;
+    --sidebar-bg: #161616;
+    --sidebar-hover: #252525;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.15);
+    --shadow: 0 1px 3px rgba(0,0,0,.25), 0 1px 2px rgba(0,0,0,.15);
+    --shadow-md: 0 4px 12px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.2);
+  }
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+}
+
+.app { display:flex; height:100vh; }
+
+/* ── Sidebar ── */
+.sidebar {
+  width: 272px; min-width: 272px;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  transition: transform .3s cubic-bezier(.4,0,.2,1), opacity .3s ease;
+}
+
+.sidebar-header {
+  padding: 18px 16px;
+  display: flex; align-items: center; gap: 10px;
+}
+
+.sidebar-logo {
+  width: 34px; height: 34px;
+  background: var(--primary);
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 700; font-size: 17px;
+  flex-shrink: 0;
+}
+
+.sidebar-title { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -.2px; }
+
+.btn-new-chat {
+  margin: 0 10px 10px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px; cursor: pointer;
+  display: flex; align-items: center; gap: 7px;
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.btn-new-chat:hover { background: var(--sidebar-hover); box-shadow: var(--shadow-sm); }
+
+.session-list {
+  flex: 1; overflow-y: auto; padding: 0 6px;
+}
+
+.session-item {
+  padding: 9px 12px; margin: 1px 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer; font-size: 13px;
+  color: var(--text-secondary);
+  display: flex; align-items: center; gap: 8px;
+  transition: background .2s, color .2s;
+  position: relative;
+}
+.session-item:hover { background: var(--sidebar-hover); }
+.session-item.active { background: var(--primary-light); color: var(--primary); font-weight: 500; }
+
+.session-item-title {
+  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.session-delete {
+  opacity: 0; width: 22px; height: 22px;
+  border: none; background: none; color: var(--text-muted);
+  cursor: pointer; border-radius: var(--radius-xs);
+  font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .2s, color .2s, background .15s;
+  flex-shrink: 0;
+}
+.session-item:hover .session-delete { opacity: 1; }
+.session-delete:hover { color: var(--danger); background: rgba(239,68,68,.08); }
+
+.sidebar-footer {
+  padding: 10px 16px; border-top: 1px solid var(--border);
+  font-size: 11px; color: var(--text-muted);
+  letter-spacing: .3px;
+}
+
+/* ── Main Chat ── */
+.main {
+  flex: 1; display: flex; flex-direction: column;
+  min-width: 0;
+}
+
+.chat-header {
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px; font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface);
+  display: flex; align-items: center; gap: 10px;
+  min-height: 50px;
+}
+
+.chat-header .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px rgba(16,185,129,.35);
+}
+
+/* ── Mode Selector ── */
+.mode-selector {
+  display: flex; gap: 2px; margin-left: auto;
+  background: var(--sidebar-bg); border-radius: var(--radius-sm);
+  padding: 3px;
+}
+.mode-btn {
+  padding: 5px 14px; border: none; border-radius: 6px;
+  background: transparent; color: var(--text-muted);
+  font-size: 12px; font-weight: 500; cursor: pointer; font-family: inherit;
+  transition: all .2s cubic-bezier(.4,0,.2,1);
+  letter-spacing: .2px;
+}
+.mode-btn:hover { color: var(--text); }
+.mode-btn.active {
+  background: var(--surface); color: var(--primary);
+  font-weight: 600; box-shadow: var(--shadow-sm);
+}
+
+
+.chat-messages {
+  flex: 1; overflow-y: auto; padding: 20px 0;
+  scroll-behavior: smooth;
+}
+
+.chat-messages-inner {
+  max-width: 800px; margin: 0 auto; padding: 0 24px;
+}
+
+.empty-state {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; height: 100%; text-align: center;
+  padding: 60px 40px;
+}
+.empty-state-icon {
+  width: 68px; height: 68px;
+  background: var(--primary-light);
+  border-radius: 18px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 30px; margin-bottom: 18px;
+}
+.empty-state h2 { font-size: 21px; margin-bottom: 8px; color: var(--text); font-weight: 600; letter-spacing: -.3px; }
+.empty-state p { font-size: 14px; color: var(--text-secondary); max-width: 400px; line-height: 1.55; }
+
+/* ── Messages ── */
+.message { margin-bottom: 28px; }
+
+.message-user {
+  display: flex; justify-content: flex-end;
+}
+.message-user .msg-bubble {
+  background: var(--primary);
+  color: #fff; border-radius: 18px 6px 18px 18px;
+  padding: 11px 18px; max-width: 78%; font-size: 14px;
+  line-height: 1.55; word-break: break-word;
+  box-shadow: 0 2px 6px rgba(77,107,254,.18);
+}
+
+.msg-avatar {
+  width: 32px; height: 32px; border-radius: 10px;
+  background: var(--primary);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 700; font-size: 14px;
+  flex-shrink: 0;
+}
+
+.message-ai { display: flex; align-items: flex-start; gap: 12px; }
+.ai-content { flex: 1; min-width: 0; }
+
+/* ── Round Card ── */
+.round {
+  margin-bottom: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow .25s;
+}
+.round:hover { box-shadow: var(--shadow); }
+.round:last-child { margin-bottom: 0; }
+
+.round-header {
+  padding: 9px 16px;
+  font-size: 12px; font-weight: 600;
+  color: var(--text-muted);
+  background: var(--sidebar-bg);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 7px;
+  cursor: pointer; user-select: none;
+  transition: color .15s;
+}
+.round-header:hover { color: var(--text-secondary); }
+.round-header .round-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--primary);
+}
+.round-header .round-chevron {
+  margin-left: auto; transition: transform .25s cubic-bezier(.4,0,.2,1); font-size: 10px;
+}
+.round.collapsed .round-chevron { transform: rotate(-90deg); }
+.round.collapsed .round-body { display: none; }
+
+.round-body { padding: 14px 16px; }
+
+.round-thinking {
+  font-size: 14px; line-height: 1.65; color: var(--text);
+  white-space: pre-wrap; word-break: break-word;
+  margin-bottom: 10px;
+}
+.round-thinking:empty { display: none; }
+.round-thinking:last-child { margin-bottom: 0; }
+
+/* ── Tool Card ── */
+.tool-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  margin-bottom: 8px;
+  overflow: hidden;
+  font-size: 13px;
+  transition: box-shadow .2s;
+}
+.tool-card:hover { box-shadow: var(--shadow-sm); }
+.tool-card:last-child { margin-bottom: 0; }
+
+.tool-card-header {
+  padding: 8px 14px;
+  display: flex; align-items: center; gap: 8px;
+  cursor: pointer; user-select: none;
+  font-weight: 500; font-size: 12px;
+  color: #059669; background: #ecfdf5;
+  transition: filter .15s;
+}
+.tool-card-header:hover { filter: brightness(.96); }
+
+@media (prefers-color-scheme: dark) {
+  .tool-card-header { color: #34d399; background: #064e3b; }
+}
+
+.tool-card-header .tool-icon { font-size: 14px; flex-shrink: 0; opacity: .8; }
+.tool-card-header .tool-label { flex: 1; }
+.tool-card-header .tool-chevron { font-size: 10px; transition: transform .25s cubic-bezier(.4,0,.2,1); }
+.tool-card.collapsed .tool-chevron { transform: rotate(-90deg); }
+.tool-card.collapsed .tool-card-body { display: none; }
+
+.tool-card-body {
+  padding: 12px 14px;
+  font-family: "SF Mono","Cascadia Code","Consolas",monospace;
+  font-size: 12px; line-height: 1.55;
+  color: var(--text-secondary);
+  background: var(--surface);
+  max-height: 280px; overflow-y: auto;
+  white-space: pre-wrap; word-break: break-all;
+}
+.tool-card-body .tool-section { margin-bottom: 10px; }
+.tool-card-body .tool-section:last-child { margin-bottom: 0; }
+.tool-card-body .tool-section-label {
+  font-size: 10px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .6px; margin-bottom: 4px;
+}
+.tool-card-body .tool-section-content {
+  color: var(--text); background: var(--sidebar-bg);
+  border-radius: var(--radius-xs); padding: 8px 12px;
+}
+
+/* ── Node Card (Plan Agent) ── */
+.node-card {
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow .25s;
+}
+.node-card:hover { box-shadow: var(--shadow); }
+.node-card:last-child { margin-bottom: 0; }
+
+.node-card-header {
+  padding: 11px 16px;
+  font-size: 13px; font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 9px;
+  cursor: pointer; user-select: none;
+  transition: filter .15s;
+}
+.node-card-header:hover { filter: brightness(.97); }
+.node-card-header .node-dot {
+  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+  box-shadow: 0 0 6px currentColor;
+}
+.node-card.node-plan .node-card-header { color: #6366f1; background: #eef2ff; }
+.node-card.node-plan .node-dot { background: #6366f1; }
+.node-card.node-execute .node-card-header { color: #059669; background: #ecfdf5; }
+.node-card.node-execute .node-dot { background: #059669; }
+.node-card.node-replan .node-card-header { color: #d97706; background: #fffbeb; }
+.node-card.node-replan .node-dot { background: #d97706; }
+
+@media (prefers-color-scheme: dark) {
+  .node-card.node-plan .node-card-header { color: #a5b4fc; background: #1e1b4b; }
+  .node-card.node-execute .node-card-header { color: #34d399; background: #064e3b; }
+  .node-card.node-replan .node-card-header { color: #fbbf24; background: #451a03; }
+}
+
+.node-card-header .node-chevron {
+  margin-left: auto; transition: transform .25s cubic-bezier(.4,0,.2,1); font-size: 10px;
+}
+.node-card.collapsed .node-chevron { transform: rotate(-90deg); }
+.node-card.collapsed .node-body { display: none; }
+
+.node-body { padding: 14px 16px; }
+
+.node-thinking {
+  font-size: 14px; line-height: 1.65; color: var(--text);
+  white-space: pre-wrap; word-break: break-word;
+  margin-bottom: 14px;
+}
+.node-thinking:empty { display: none; }
+
+/* sub-rounds within execute node */
+.node-round {
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  transition: box-shadow .15s;
+}
+.node-round:hover { box-shadow: var(--shadow-sm); }
+.node-round:last-child { margin-bottom: 0; }
+
+.node-round-header {
+  padding: 8px 14px;
+  font-size: 12px; font-weight: 600;
+  color: var(--text-muted);
+  background: var(--sidebar-bg);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 7px;
+  cursor: pointer; user-select: none;
+  transition: color .15s;
+}
+.node-round-header:hover { color: var(--text-secondary); }
+.node-round-header .node-round-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--primary);
+}
+.node-round-header .node-round-chevron {
+  margin-left: auto; transition: transform .25s cubic-bezier(.4,0,.2,1); font-size: 10px;
+}
+.node-round.collapsed .node-round-chevron { transform: rotate(-90deg); }
+.node-round.collapsed .node-round-body { display: none; }
+
+.node-round-body { padding: 12px 14px; }
+
+/* ── Input Area ── */
+.chat-input-bar {
+  padding: 14px 20px 18px; border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chat-input-inner {
+  max-width: 800px; margin: 0 auto;
+  display: flex; gap: 10px; align-items: flex-end;
+}
+
+.chat-input-inner textarea {
+  flex: 1; resize: none;
+  padding: 11px 18px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  font-size: 14px; font-family: inherit;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  outline: none;
+  transition: border-color .25s, box-shadow .25s;
+  max-height: 150px; min-height: 44px;
+}
+.chat-input-inner textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(77,107,254,.12);
+}
+
+.btn-send {
+  width: 44px; height: 44px;
+  border: none; border-radius: 50%;
+  background: var(--primary);
+  color: #fff; font-size: 18px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .2s, transform .15s, box-shadow .2s;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(77,107,254,.25);
+}
+.btn-send:hover { background: var(--primary-hover); box-shadow: 0 4px 12px rgba(77,107,254,.35); }
+.btn-send:active { transform: scale(.93); }
+.btn-send:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+
+.btn-stop {
+  width: 44px; height: 44px;
+  border: 2px solid var(--danger);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 14px; cursor: pointer;
+  display: none; align-items: center; justify-content: center;
+  transition: background .2s, transform .15s, box-shadow .2s;
+  flex-shrink: 0;
+}
+.btn-stop.show { display: flex; }
+.btn-stop:hover { background: var(--danger); color: #fff; box-shadow: 0 2px 8px rgba(239,68,68,.25); }
+.btn-stop:active { transform: scale(.93); }
+
+@keyframes stopPulse {
+  0%, 100% { border-color: var(--danger); box-shadow: 0 0 0 0 rgba(239,68,68,.4); }
+  50% { border-color: #dc2626; box-shadow: 0 0 0 5px rgba(239,68,68,.15); }
+}
+.btn-stop.show { animation: stopPulse 1.5s ease-in-out infinite; }
+
+/* ── Loading Dots ── */
+.typing-indicator {
+  display: inline-flex; gap: 5px; padding: 6px 0;
+}
+.typing-indicator span {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-muted);
+  animation: typingBounce 1.4s ease-in-out infinite both;
+}
+.typing-indicator span:nth-child(1) { animation-delay: 0s; }
+.typing-indicator span:nth-child(2) { animation-delay: .18s; }
+.typing-indicator span:nth-child(3) { animation-delay: .36s; }
+
+@keyframes typingBounce {
+  0%,80%,100% { transform:scale(.55); opacity:.35; }
+  40% { transform:scale(1); opacity:1; }
+}
+
+/* ── Toast ── */
+.toast {
+  position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+  padding: 10px 22px; border-radius: 20px;
+  background: var(--text); color: var(--bg);
+  font-size: 13px; z-index: 1000;
+  opacity: 0; transition: opacity .3s, transform .3s;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+}
+.toast.show { opacity: 1; }
+
+/* ── Mobile ── */
+.menu-toggle {
+  display: none; background: none; border: none;
+  font-size: 22px; cursor: pointer; color: var(--text);
+  padding: 6px; border-radius: var(--radius-xs);
+  transition: background .15s;
+}
+.menu-toggle:hover { background: var(--sidebar-hover); }
+
+/* ── Upload Button ── */
+.btn-upload {
+  margin: 0 10px 6px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px; cursor: pointer;
+  display: flex; align-items: center; gap: 7px;
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.btn-upload:hover { background: var(--sidebar-hover); box-shadow: var(--shadow-sm); }
+.btn-upload.active { background: var(--primary-light); color: var(--primary); border-color: var(--primary); }
+
+/* ── Upload Panel ── */
+.upload-panel {
+  flex: 1; display: flex; flex-direction: column;
+  overflow-y: auto;
+}
+.upload-panel.hidden { display: none; }
+
+.upload-panel-header {
+  padding: 16px 20px 12px;
+  font-size: 16px; font-weight: 600;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.upload-panel-body {
+  flex: 1; overflow-y: auto; padding: 20px 24px;
+}
+
+.upload-dropzone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 28px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+  margin-bottom: 24px;
+}
+.upload-dropzone:hover { border-color: var(--primary); background: var(--primary-light); }
+
+.upload-dropzone-icon { font-size: 32px; margin-bottom: 8px; }
+.upload-dropzone-label { font-size: 14px; color: var(--text-secondary); }
+.upload-dropzone-hint { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+.upload-actions {
+  display: flex; gap: 8px; justify-content: center;
+  margin-top: 12px;
+}
+
+.btn-upload-file {
+  padding: 8px 20px;
+  border: none; border-radius: var(--radius-sm);
+  background: var(--primary); color: #fff;
+  font-size: 13px; cursor: pointer;
+  transition: background .15s;
+}
+.btn-upload-file:hover { background: var(--primary-hover); }
+.btn-upload-file:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── File List ── */
+.file-list-title {
+  font-size: 13px; font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .5px;
+  margin-bottom: 12px;
+}
+
+.file-list-empty {
+  text-align: center; padding: 32px 20px;
+  color: var(--text-muted); font-size: 14px;
+}
+
+.file-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  background: var(--surface);
+  transition: box-shadow .15s;
+}
+.file-item:hover { box-shadow: var(--shadow-sm); }
+
+.file-item-icon {
+  width: 36px; height: 36px;
+  border-radius: 6px;
+  background: var(--primary-light);
+  color: var(--primary);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600;
+  flex-shrink: 0;
+}
+
+.file-item-info { flex: 1; min-width: 0; }
+.file-item-name {
+  font-size: 14px; font-weight: 500; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.file-item-meta {
+  font-size: 12px; color: var(--text-muted); margin-top: 2px;
+}
+
+.file-item-delete {
+  width: 30px; height: 30px;
+  border: none; background: none;
+  color: var(--text-muted); cursor: pointer;
+  border-radius: 4px; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+  transition: color .15s, background .15s;
+  flex-shrink: 0;
+}
+.file-item-delete:hover { color: var(--danger); background: var(--sidebar-hover); }
+
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 50;
+    transform: translateX(-100%);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .menu-toggle { display: block; }
+  .chat-messages-inner { padding: 0 12px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-logo">C</div>
+      <span class="sidebar-title">ChatAgent</span>
+    </div>
+    <button class="btn-new-chat" onclick="newSession()">
+      <span>+</span> 新对话
+    </button>
+    <button class="btn-upload" id="btnUpload" onclick="toggleUploadView()">
+      <span>📄</span> 知识库
+    </button>
+    <div class="session-list" id="sessionList"></div>
+    <div class="sidebar-footer">ChatAgent v0.x</div>
+  </aside>
+
+  <main class="main">
+    <div class="chat-header">
+      <button class="menu-toggle" onclick="toggleSidebar()" aria-label="菜单">☰</button>
+      <span class="dot"></span>
+      <span id="chatTitle">ChatAgent</span>
+      <div class="mode-selector" id="modeSelector">
+        <button class="mode-btn active" data-mode="react" onclick="switchMode('react')">ReAct</button>
+        <button class="mode-btn" data-mode="plan" onclick="switchMode('plan')">Plan</button>
+      </div>
+    </div>
+
+    <div class="chat-messages" id="chatMessages">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-state-icon">⚡</div>
+        <h2>有什么可以帮助你的？</h2>
+        <p>我是基于 ReAct 框架的智能助手，可以调用工具、搜索知识库、查询实时信息。</p>
+      </div>
+    </div>
+
+    <div class="chat-input-bar" id="chatInputBar">
+      <div class="chat-input-inner">
+        <textarea id="userInput" rows="1" placeholder="输入你的问题…" onkeydown="handleKeydown(event)"></textarea>
+        <button class="btn-send" id="btnSend" onclick="sendMessage()" title="发送">↑</button>
+        <button class="btn-stop" id="btnStop" onclick="stopConversation()" title="停止生成">■</button>
+      </div>
+    </div>
+
+    <!-- Upload Panel -->
+    <div class="upload-panel hidden" id="uploadPanel">
+      <div class="upload-panel-header">知识库管理</div>
+      <div class="upload-panel-body">
+        <div class="upload-dropzone" id="uploadDropzone" onclick="document.getElementById('fileInput').click()">
+          <div class="upload-dropzone-icon">📁</div>
+          <div class="upload-dropzone-label">点击选择文件或拖拽到此处</div>
+          <div class="upload-dropzone-hint" id="uploadHint">支持 .txt、.md 文件，最大 10MB</div>
+          <div class="upload-actions">
+            <button class="btn-upload-file" id="btnUploadAction" disabled onclick="event.stopPropagation(); uploadFile()">上传文件</button>
+          </div>
+        </div>
+        <input type="file" id="fileInput" accept=".txt,.md" style="display:none" onchange="onFileSelected(event)">
+
+        <div class="file-list-title">已上传文件</div>
+        <div class="file-list-empty hidden" id="fileListEmpty">暂无文件，上传第一个文档吧</div>
+        <div id="fileList"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── State ──
+let sessions = JSON.parse(localStorage.getItem('chatagent_sessions') || '[]');
+let currentSessionId = null;
+let currentAbortController = null;
+let isStreaming = false;
+let agentMode = localStorage.getItem('chatagent_mode') || 'react';
+
+// 持久用户 ID —— 首次访问生成, 之后始终复用
+let userId = localStorage.getItem('chatagent_user_id');
+if (!userId) {
+  userId = genId();
+  localStorage.setItem('chatagent_user_id', userId);
+}
+
+// ── Helpers ──
+function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+}
+
+function switchMode(mode) {
+  agentMode = mode;
+  localStorage.setItem('chatagent_mode', mode);
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === mode);
+  });
+}
+
+// ── Session Management ──
+function saveSessions() {
+  localStorage.setItem('chatagent_sessions', JSON.stringify(sessions));
+}
+
+function newSession() {
+  const session = {
+    id: genId(),
+    title: '新对话',
+    createdAt: Date.now(),
+    messages: [],
+  };
+  sessions.unshift(session);
+  saveSessions();
+  renderSessionList();
+  switchSession(session.id);
+}
+
+function deleteSession(id, e) {
+  e.stopPropagation();
+  sessions = sessions.filter(s => s.id !== id);
+  saveSessions();
+  if (currentSessionId === id) {
+    currentSessionId = sessions.length > 0 ? sessions[0].id : null;
+  }
+  renderSessionList();
+  renderMessages();
+}
+
+function switchSession(id) {
+  currentSessionId = id;
+  renderSessionList();
+  renderMessages();
+  showChatView();
+  document.getElementById('sidebar').classList.remove('open');
+
+  const session = sessions.find(s => s.id === id);
+  document.getElementById('chatTitle').textContent = session ? session.title : 'ChatAgent';
+}
+
+function updateSessionTitle(id, question) {
+  const session = sessions.find(s => s.id === id);
+  if (session && session.title === '新对话') {
+    session.title = question.slice(0, 30) + (question.length > 30 ? '…' : '');
+    saveSessions();
+    renderSessionList();
+    document.getElementById('chatTitle').textContent = session.title;
+  }
+}
+
+function renderSessionList() {
+  const list = document.getElementById('sessionList');
+  list.innerHTML = sessions.map(s => `
+    <div class="session-item${s.id === currentSessionId ? ' active' : ''}" onclick="switchSession('${s.id}')">
+      <span style="font-size:14px">💬</span>
+      <span class="session-item-title">${escHtml(s.title)}</span>
+      <button class="session-delete" title="删除" onclick="deleteSession('${s.id}', event)">×</button>
+    </div>
+  `).join('');
+}
+
+function escHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ── Messages Rendering ──
+function renderMessages() {
+  const container = document.getElementById('chatMessages');
+  const empty = document.getElementById('emptyState');
+  const session = sessions.find(s => s.id === currentSessionId);
+
+  document.getElementById('chatTitle').textContent = session ? session.title : 'ChatAgent';
+
+  container.querySelectorAll('.message,.chat-messages-inner').forEach(el => el.remove());
+
+  if (!session || session.messages.length === 0) {
+    empty.style.display = '';
+    return;
+  }
+
+  empty.style.display = 'none';
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'chat-messages-inner';
+  session.messages.forEach(msg => wrapper.appendChild(createMessageElement(msg)));
+  container.appendChild(wrapper);
+  scrollToBottom();
+}
+
+function createMessageElement(msg) {
+  const div = document.createElement('div');
+  div.className = `message message-${msg.role}`;
+
+  if (msg.role === 'user') {
+    div.innerHTML = `<div class="msg-bubble">${escHtml(msg.content)}</div>`;
+  } else {
+    // 使用 message-ai 而非 message-assistant，匹配 CSS 选择器
+    div.className = 'message message-ai';
+    const avatar = '<div class="msg-avatar">AI</div>';
+    let bodyHtml = `<div class="ai-content">`;
+
+    if (msg.planNodes && msg.planNodes.length > 0) {
+      msg.planNodes.forEach(node => {
+        bodyHtml += renderPlanNodeHtml(node);
+      });
+    } else if (msg.rounds && msg.rounds.length > 0) {
+      msg.rounds.forEach((round, i) => {
+        bodyHtml += renderRoundHtml(round, i + 1);
+      });
+    } else if (msg.content) {
+      bodyHtml += `<div class="round"><div class="round-header" onclick="this.parentElement.classList.toggle('collapsed')"><span class="round-dot"></span>Round 1<span class="round-chevron">▼</span></div><div class="round-body"><div class="round-thinking">${escHtml(msg.content)}</div></div></div>`;
+    }
+
+    bodyHtml += '</div>';
+    div.innerHTML = avatar + bodyHtml;
+  }
+
+  return div;
+}
+
+function renderToolCardHtml(tc) {
+  const hasResult = tc.result !== undefined && tc.result !== null;
+  const label = tc.name;
+
+  let body = '<div class="tool-card-body">';
+  body += `<div class="tool-section"><div class="tool-section-label">IN</div><div class="tool-section-content">${escHtml(JSON.stringify(tc.args || {}, null, 2))}</div></div>`;
+  if (hasResult) {
+    body += `<div class="tool-section"><div class="tool-section-label">OUT</div><div class="tool-section-content">${escHtml(String(tc.result))}</div></div>`;
+  }
+  body += '</div>';
+
+  return `<div class="tool-card collapsed">
+    <div class="tool-card-header" onclick="this.parentElement.classList.toggle('collapsed')">
+      <span class="tool-icon">✓</span>
+      <span class="tool-label"><strong>${escHtml(label)}</strong></span>
+      <span class="tool-chevron">▼</span>
+    </div>
+    ${body}
+  </div>`;
+}
+
+function renderRoundHtml(round, num) {
+  const headerLabel = round.label || `Round ${num}`;
+  let html = `<div class="round">`;
+  html += `<div class="round-header" onclick="this.parentElement.classList.toggle('collapsed')">
+    <span class="round-dot"></span>${escHtml(headerLabel)}
+    <span class="round-chevron">▼</span>
+  </div>`;
+  html += `<div class="round-body">`;
+
+  if (round.thinking) {
+    html += `<div class="round-thinking">${escHtml(round.thinking)}</div>`;
+  }
+
+  if (round.toolCalls && round.toolCalls.length > 0) {
+    round.toolCalls.forEach(tc => { html += renderToolCardHtml(tc); });
+  }
+
+  html += '</div></div>';
+  return html;
+}
+
+function scrollToBottom() {
+  const el = document.getElementById('chatMessages');
+  requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+}
+
+// ── Current AI Message Builder (for streaming) ──
+let currentAiRounds = [];
+let currentRoundIndex = -1;
+
+// ── Plan Agent Node Builder (for streaming) ──
+let currentPlanNodes = [];
+
+function ensurePlanNode(nodeType, label) {
+  const node = { type: nodeType, label: label, thinking: '', rounds: [] };
+  currentPlanNodes.push(node);
+  return node;
+}
+
+function currentPlanNode() {
+  return currentPlanNodes.length > 0 ? currentPlanNodes[currentPlanNodes.length - 1] : null;
+}
+
+function ensurePlanRound(roundNum) {
+  const node = currentPlanNode();
+  if (!node || node.type !== 'execute') return null;
+  const idx = roundNum - 1;
+  while (node.rounds.length <= idx) {
+    node.rounds.push({ thinking: '', toolCalls: [] });
+  }
+  return node.rounds[idx];
+}
+
+function currentPlanRound() {
+  const node = currentPlanNode();
+  if (!node || node.type !== 'execute' || node.rounds.length === 0) return null;
+  return node.rounds[node.rounds.length - 1];
+}
+
+function findPlanToolCall(round, tcId) {
+  return round.toolCalls.find(tc => tc.id === tcId);
+}
+
+function ensureRound(roundNum, label) {
+  const idx = roundNum - 1;
+  if (idx > currentRoundIndex) {
+    currentAiRounds.push({ thinking: '', toolCalls: [], label: label || null });
+    currentRoundIndex = idx;
+  } else if (label && !currentAiRounds[idx].label) {
+    currentAiRounds[idx].label = label;
+  }
+  return currentAiRounds[idx];
+}
+
+function findToolCall(round, tcId) {
+  return round.toolCalls.find(tc => tc.id === tcId);
+}
+
+function getOrCreateAiMessageElement() {
+  const container = document.getElementById('chatMessages');
+  document.getElementById('emptyState').style.display = 'none';
+
+  let wrapper = container.querySelector('.chat-messages-inner');
+  if (!wrapper) {
+    wrapper = document.createElement('div');
+    wrapper.className = 'chat-messages-inner';
+    container.appendChild(wrapper);
+  }
+
+  let aiMsg = wrapper.querySelector('.message-ai.streaming');
+  if (!aiMsg) {
+    aiMsg = document.createElement('div');
+    aiMsg.className = 'message message-ai streaming';
+    aiMsg.innerHTML = '<div class="msg-avatar">AI</div><div class="ai-content"></div>';
+    wrapper.appendChild(aiMsg);
+
+    const content = aiMsg.querySelector('.ai-content');
+    content.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+  }
+
+  return aiMsg;
+}
+
+function refreshStreamingDom() {
+  const aiMsg = document.querySelector('.message-ai.streaming');
+  if (!aiMsg) return;
+
+  const content = aiMsg.querySelector('.ai-content');
+  let html = '';
+
+  currentAiRounds.forEach((round, i) => {
+    html += `<div class="round">`;
+    const headerLabel = round.label || `Round ${i + 1}`;
+    html += `<div class="round-header" onclick="this.parentElement.classList.toggle('collapsed')">
+      <span class="round-dot"></span>${escHtml(headerLabel)}
+      <span class="round-chevron">▼</span>
+    </div>`;
+    html += `<div class="round-body">`;
+
+    if (round.thinking) {
+      html += `<div class="round-thinking">${escHtml(round.thinking)}</div>`;
+    }
+
+    if (round.toolCalls.length > 0) {
+      round.toolCalls.forEach(tc => { html += renderToolCardHtml(tc); });
+    }
+
+    html += '</div></div>';
+  });
+
+  content.innerHTML = html;
+  scrollToBottom();
+}
+
+function refreshPlanStreamingDom() {
+  const aiMsg = document.querySelector('.message-ai.streaming');
+  if (!aiMsg) return;
+
+  const content = aiMsg.querySelector('.ai-content');
+  let html = '';
+
+  currentPlanNodes.forEach(node => {
+    const cssType = 'node-' + node.type;
+    html += `<div class="node-card ${cssType}">`;
+    html += `<div class="node-card-header" onclick="this.parentElement.classList.toggle('collapsed')">
+      <span class="node-dot"></span>${escHtml(node.label)}
+      <span class="node-chevron">▼</span>
+    </div>`;
+    html += `<div class="node-body">`;
+
+    if (node.thinking) {
+      html += `<div class="node-thinking">${escHtml(node.thinking)}</div>`;
+    }
+
+    if (node.type === 'execute' && node.rounds.length > 0) {
+      node.rounds.forEach((r, i) => {
+        html += `<div class="node-round">`;
+        html += `<div class="node-round-header" onclick="this.parentElement.classList.toggle('collapsed')">
+          <span class="node-round-dot"></span>Round ${i + 1}
+          <span class="node-round-chevron">▼</span>
+        </div>`;
+        html += `<div class="node-round-body">`;
+        if (r.thinking) {
+          html += `<div class="round-thinking">${escHtml(r.thinking)}</div>`;
+        }
+        if (r.toolCalls.length > 0) {
+          r.toolCalls.forEach(tc => { html += renderToolCardHtml(tc); });
+        }
+        html += '</div></div>';
+      });
+    }
+
+    html += '</div></div>';
+  });
+
+  content.innerHTML = html;
+  scrollToBottom();
+}
+
+function renderPlanNodeHtml(node) {
+  const cssType = 'node-' + node.type;
+  let html = `<div class="node-card ${cssType}">`;
+  html += `<div class="node-card-header" onclick="this.parentElement.classList.toggle('collapsed')">
+    <span class="node-dot"></span>${escHtml(node.label)}
+    <span class="node-chevron">▼</span>
+  </div>`;
+  html += `<div class="node-body">`;
+
+  if (node.thinking) {
+    html += `<div class="node-thinking">${escHtml(node.thinking)}</div>`;
+  }
+
+  if (node.type === 'execute' && node.rounds && node.rounds.length > 0) {
+    node.rounds.forEach((r, i) => {
+      html += `<div class="node-round">`;
+      html += `<div class="node-round-header" onclick="this.parentElement.classList.toggle('collapsed')">
+        <span class="node-round-dot"></span>Round ${i + 1}
+        <span class="node-round-chevron">▼</span>
+      </div>`;
+      html += `<div class="node-round-body">`;
+      if (r.thinking) {
+        html += `<div class="round-thinking">${escHtml(r.thinking)}</div>`;
+      }
+      if (r.toolCalls && r.toolCalls.length > 0) {
+        r.toolCalls.forEach(tc => { html += renderToolCardHtml(tc); });
+      }
+      html += '</div></div>';
+    });
+  }
+
+  html += '</div></div>';
+  return html;
+}
+
+// ── SSE Communication ──
+function stopConversation() {
+  if (currentAbortController) {
+    currentAbortController.abort();
+  }
+}
+
+async function sendMessage() {
+  if (isStreaming) return;
+
+  const input = document.getElementById('userInput');
+  const question = input.value.trim();
+  if (!question) return;
+
+  if (!currentSessionId) newSession();
+
+  const session = sessions.find(s => s.id === currentSessionId);
+  session.messages.push({ role: 'user', content: question });
+  updateSessionTitle(currentSessionId, question);
+  saveSessions();
+  renderSessionList();
+
+  const container = document.getElementById('chatMessages');
+  document.getElementById('emptyState').style.display = 'none';
+  let wrapper = container.querySelector('.chat-messages-inner');
+  if (!wrapper) {
+    wrapper = document.createElement('div');
+    wrapper.className = 'chat-messages-inner';
+    container.appendChild(wrapper);
+  }
+  const userMsg = document.createElement('div');
+  userMsg.className = 'message message-user';
+  userMsg.innerHTML = `<div class="msg-bubble">${escHtml(question)}</div>`;
+  wrapper.appendChild(userMsg);
+  scrollToBottom();
+
+  input.value = '';
+  input.style.height = 'auto';
+
+  isStreaming = true;
+  document.getElementById('btnSend').style.display = 'none';
+  document.getElementById('btnStop').classList.add('show');
+  currentAiRounds = [];
+  currentRoundIndex = -1;
+  currentPlanNodes = [];
+  getOrCreateAiMessageElement();
+
+  currentAbortController = new AbortController();
+
+  try {
+    const response = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: userId,
+        session_id: currentSessionId,
+        question: question,
+        mode: agentMode,
+      }),
+      signal: currentAbortController.signal,
+    });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const event = JSON.parse(line.slice(6));
+            handleSseEvent(event);
+          } catch (e) { /* ignore parse errors */ }
+        }
+      }
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      console.error('Stream error:', err);
+      toast('连接中断: ' + err.message);
+    }
+  } finally {
+    isStreaming = false;
+    document.getElementById('btnSend').style.display = '';
+    document.getElementById('btnStop').classList.remove('show');
+    document.getElementById('userInput').focus();
+    currentAbortController = null;
+
+    const aiMsg = document.querySelector('.message-ai.streaming');
+    if (aiMsg) aiMsg.classList.remove('streaming');
+
+    if (agentMode === 'plan' && currentPlanNodes.length > 0) {
+      const thinkingText = currentPlanNodes.map(n => n.thinking).filter(Boolean).join('\n\n');
+      session.messages.push({
+        role: 'assistant',
+        content: thinkingText,
+        planNodes: currentPlanNodes,
+      });
+      saveSessions();
+    } else if (currentAiRounds.length > 0) {
+      const thinkingText = currentAiRounds.map(r => r.thinking).filter(Boolean).join('\n\n');
+      session.messages.push({
+        role: 'assistant',
+        content: thinkingText,
+        rounds: currentAiRounds,
+      });
+      saveSessions();
+    }
+  }
+}
+
+function handleSseEvent(event) {
+  if (agentMode === 'plan') {
+    handlePlanSseEvent(event);
+    return;
+  }
+  switch (event.type) {
+    case 'round_start':
+      ensureRound(event.round_count, event.label);
+      refreshStreamingDom();
+      break;
+
+    case 'answer':
+      {
+        const round = ensureRound(event.round_count || currentAiRounds.length || 1);
+        round.thinking += event.content;
+        refreshStreamingDom();
+      }
+      break;
+
+    case 'tool_call':
+      {
+        if (!event.name) break;
+        const round = ensureRound(event.round_count || currentAiRounds.length || 1);
+        let tc = findToolCall(round, event.id);
+        if (!tc) {
+          tc = { id: event.id, name: event.name, args: event.args, result: null };
+          round.toolCalls.push(tc);
+        } else {
+          tc.name = event.name || tc.name;
+          if (event.args && Object.keys(event.args).length > 0) tc.args = event.args;
+        }
+        refreshStreamingDom();
+      }
+      break;
+
+    case 'tool':
+      {
+        const round = ensureRound(event.round_count || currentAiRounds.length || 1);
+        let tc = findToolCall(round, event.id);
+        if (!tc) {
+          tc = { id: event.id, name: event.name, args: {}, result: event.result };
+          round.toolCalls.push(tc);
+        } else {
+          tc.result = event.result;
+          if (!tc.name) tc.name = event.name;
+        }
+        refreshStreamingDom();
+      }
+      break;
+
+    case 'done':
+      break;
+
+    case 'error':
+      toast('错误: ' + (event.message || '未知错误'));
+      break;
+  }
+}
+
+function handlePlanSseEvent(event) {
+  switch (event.type) {
+    case 'node_start':
+      ensurePlanNode(event.node, event.label);
+      refreshPlanStreamingDom();
+      break;
+
+    case 'execute_round_start':
+      ensurePlanRound(event.round_num);
+      refreshPlanStreamingDom();
+      break;
+
+    case 'answer':
+      {
+        const node = currentPlanNode();
+        if (!node) break;
+        // 如果当前是 execute 节点且已有 round，追加到 round
+        const round = currentPlanRound();
+        if (round) {
+          round.thinking += event.content;
+        } else {
+          node.thinking += event.content;
+        }
+        refreshPlanStreamingDom();
+      }
+      break;
+
+    case 'tool_call':
+      {
+        if (!event.name) break;
+        const round = currentPlanRound();
+        if (!round) break;
+        let tc = findPlanToolCall(round, event.id);
+        if (!tc) {
+          tc = { id: event.id, name: event.name, args: event.args, result: null };
+          round.toolCalls.push(tc);
+        } else {
+          tc.name = event.name || tc.name;
+          if (event.args && Object.keys(event.args).length > 0) tc.args = event.args;
+        }
+        refreshPlanStreamingDom();
+      }
+      break;
+
+    case 'tool':
+      {
+        const round = currentPlanRound();
+        if (!round) break;
+        let tc = findPlanToolCall(round, event.id);
+        if (!tc) {
+          tc = { id: event.id, name: event.name, args: {}, result: event.result };
+          round.toolCalls.push(tc);
+        } else {
+          tc.result = event.result;
+          if (!tc.name) tc.name = event.name;
+        }
+        refreshPlanStreamingDom();
+      }
+      break;
+
+    case 'done':
+      break;
+
+    case 'error':
+      toast('错误: ' + (event.message || '未知错误'));
+      break;
+  }
+}
+
+// ── Input Handling ──
+function handleKeydown(event) {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendMessage();
+  }
+}
+
+document.getElementById('userInput').addEventListener('input', function() {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 150) + 'px';
+});
+
+// ── Upload / File Management ──
+let currentView = 'chat';
+let selectedFile = null;
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function toggleUploadView() {
+  if (currentView === 'upload') {
+    showChatView();
+  } else {
+    showUploadView();
+  }
+}
+
+function showChatView() {
+  currentView = 'chat';
+  document.getElementById('uploadPanel').classList.add('hidden');
+  document.getElementById('chatMessages').style.display = '';
+  document.getElementById('chatInputBar').style.display = '';
+  document.getElementById('btnUpload').classList.remove('active');
+}
+
+function showUploadView() {
+  currentView = 'upload';
+  document.getElementById('chatMessages').style.display = 'none';
+  document.getElementById('chatInputBar').style.display = 'none';
+  document.getElementById('uploadPanel').classList.remove('hidden');
+  document.getElementById('btnUpload').classList.add('active');
+  document.getElementById('sidebar').classList.remove('open');
+  loadFileList();
+}
+
+async function loadFileList() {
+  try {
+    const resp = await fetch('/api/files');
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+    renderFileList(data.files || []);
+  } catch (e) {
+    console.error('加载文件列表失败:', e);
+  }
+}
+
+function renderFileList(files) {
+  const emptyHint = document.getElementById('fileListEmpty');
+  const list = document.getElementById('fileList');
+
+  if (files.length === 0) {
+    emptyHint.classList.remove('hidden');
+    list.innerHTML = '';
+    return;
+  }
+
+  emptyHint.classList.add('hidden');
+  list.innerHTML = files.map(f => `
+    <div class="file-item">
+      <div class="file-item-icon">${f.extension.toUpperCase()}</div>
+      <div class="file-item-info">
+        <div class="file-item-name" title="${escHtml(f.filename)}">${escHtml(f.filename)}</div>
+        <div class="file-item-meta">${formatFileSize(f.size)} · ${f.modified_at}</div>
+      </div>
+      <button class="file-item-delete" title="删除" data-filename="${escHtml(f.filename)}">×</button>
+    </div>
+  `).join('');
+}
+
+// 文件列表删除按钮事件委托
+document.getElementById('fileList').addEventListener('click', function(e) {
+  const btn = e.target.closest('.file-item-delete');
+  if (btn && btn.dataset.filename) {
+    deleteFile(btn.dataset.filename);
+  }
+});
+
+function onFileSelected(event) {
+  const files = event.target.files;
+  if (files.length > 0) {
+    selectedFile = files[0];
+    document.getElementById('btnUploadAction').disabled = false;
+    document.getElementById('uploadHint').textContent =
+      `已选择: ${selectedFile.name} (${formatFileSize(selectedFile.size)})`;
+  } else {
+    selectedFile = null;
+    document.getElementById('btnUploadAction').disabled = true;
+    document.getElementById('uploadHint').textContent = '支持 .txt、.md 文件，最大 10MB';
+  }
+}
+
+async function uploadFile() {
+  if (!selectedFile) return;
+
+  const btn = document.getElementById('btnUploadAction');
+  btn.disabled = true;
+  btn.textContent = '上传中…';
+
+  try {
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+
+    const resp = await fetch('/api/upload', { method: 'POST', body: formData });
+    const data = await resp.json();
+
+    if (!resp.ok) {
+      toast(data.detail || '上传失败');
+    } else {
+      toast(data.message || '上传成功');
+      selectedFile = null;
+      document.getElementById('fileInput').value = '';
+      document.getElementById('uploadHint').textContent = '支持 .txt、.md 文件，最大 10MB';
+      loadFileList();
+    }
+  } catch (e) {
+    toast('上传失败: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '上传文件';
+  }
+}
+
+async function deleteFile(filename) {
+  if (!confirm(`确定要删除 ${filename} 吗？相关的知识库向量数据也会被清理。`)) return;
+
+  try {
+    const resp = await fetch(`/api/file/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+    const data = await resp.json();
+
+    if (!resp.ok) {
+      toast(data.detail || '删除失败');
+    } else {
+      toast(data.message || '删除成功');
+      loadFileList();
+    }
+  } catch (e) {
+    toast('删除失败: ' + e.message);
+  }
+}
+
+// Drag & drop setup
+(function setupDropzone() {
+  const dz = document.getElementById('uploadDropzone');
+
+  dz.addEventListener('dragover', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.style.borderColor = 'var(--primary)';
+    this.style.background = 'var(--primary-light)';
+  });
+
+  dz.addEventListener('dragleave', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.style.borderColor = '';
+    this.style.background = '';
+  });
+
+  dz.addEventListener('drop', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.style.borderColor = '';
+    this.style.background = '';
+
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      document.getElementById('fileInput').files = files;
+      selectedFile = files[0];
+      document.getElementById('btnUploadAction').disabled = false;
+      document.getElementById('uploadHint').textContent =
+        `已选择: ${selectedFile.name} (${formatFileSize(selectedFile.size)})`;
+    }
+  });
+})();
+
+// ── Init ──
+function init() {
+  if (sessions.length === 0) {
+    newSession();
+  } else {
+    currentSessionId = sessions[0].id;
+  }
+  renderSessionList();
+  renderMessages();
+
+  // 恢复 mode 按钮 UI 状态
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === agentMode);
+  });
+}
+
+init();
+</script>
+</body>
+</html>

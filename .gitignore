@@ -1,0 +1,11 @@
+.venv/
+.claude/
+.pytest_cache/
+__pycache__/
+
+.env
+.mcp.json
+data/
+logs/
+uploads/
+volumes/
